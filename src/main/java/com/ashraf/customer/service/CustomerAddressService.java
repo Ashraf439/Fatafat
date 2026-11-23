@@ -169,6 +169,8 @@ public class CustomerAddressService {
         a.setCity(req.city().trim());
         a.setState(req.state().trim());
         a.setPincode(req.pincode().trim());
+        a.setLatitude(req.latitude());
+        a.setLongitude(req.longitude());
         a.setAddressType(req.addressType() != null ? req.addressType() : AddressType.HOME);
     }
 

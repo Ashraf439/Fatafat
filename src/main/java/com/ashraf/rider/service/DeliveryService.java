@@ -19,6 +19,7 @@ import com.ashraf.rider.repository.DeliveryRepository;
 import com.ashraf.shared.exception.BusinessRuleException;
 import com.ashraf.shared.exception.ResourceNotFoundException;
 import com.ashraf.shared.utils.GeoUtils;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,6 +31,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+@Slf4j
 @Service
 public class DeliveryService {
 
@@ -68,6 +70,11 @@ public class DeliveryService {
             throw new BusinessRuleException("Delivery is " + current + ", can't move to " + target);
         }
 
+        // Riders can claim while the food is still cooking; the handoff waits for the restaurant to dispatch.
+        if (target == DeliveryStatus.PICKED_UP && delivery.getOrder().getOrderStatus() != OrderStatus.OUT_FOR_DELIVERY) {
+            throw new BusinessRuleException("The restaurant hasn't handed this order over yet.");
+        }
+
         if (target == DeliveryStatus.DELIVERED) {
             verifyHandoff(delivery, currentLat, currentLng, otp, codCollected);
         }
@@ -91,12 +98,19 @@ public class DeliveryService {
             throw new BusinessRuleException("Current location is required to complete delivery.");
         }
         CustomerAddress drop = delivery.getOrder().getDeliveryAddress();
-        double distance = GeoUtils.distanceMeters(
-                currentLat.doubleValue(), currentLng.doubleValue(),
-                drop.getLatitude().doubleValue(), drop.getLongitude().doubleValue());
-        if (distance > maxHandoffDistanceMeters) {
-            throw new BusinessRuleException(
-                    "You're " + Math.round(distance) + "m from the delivery address — move closer to complete delivery.");
+        if (drop != null && drop.getLatitude() != null && drop.getLongitude() != null) {
+            double distance = GeoUtils.distanceMeters(
+                    currentLat.doubleValue(), currentLng.doubleValue(),
+                    drop.getLatitude().doubleValue(), drop.getLongitude().doubleValue());
+            if (distance > maxHandoffDistanceMeters) {
+                throw new BusinessRuleException(
+                        "You're " + Math.round(distance) + "m from the delivery address — move closer to complete delivery.");
+            }
+        } else {
+            // Older / manually typed addresses may have no map pin. There's nothing to measure against,
+            // so the proximity check can't run; OTP and cash checks below still apply.
+            log.warn("Order {}: delivery address has no map location, skipping the handoff distance check",
+                    delivery.getOrder().getId());
         }
 
         if (Boolean.TRUE.equals(delivery.getOtpRequired())
@@ -110,6 +124,20 @@ public class DeliveryService {
             }
             delivery.setCodCollected(true);
         }
+    }
+
+    /**
+     * The order was cancelled after a rider claimed it: close the delivery and put the rider back on
+     * the market. Their app's next location ping re-adds them to the matching map.
+     */
+    @Transactional
+    public void cancelForOrder(Order order) {
+        deliveryRepository.findByOrder_PublicId(order.getPublicId())
+                .filter(d -> IN_PROGRESS.contains(d.getDeliveryStatus()))
+                .ifPresent(d -> {
+                    d.setDeliveryStatus(DeliveryStatus.CANCELLED);
+                    d.getRider().setIsAvailable(true);
+                });
     }
 
     @Transactional(readOnly = true)
@@ -170,6 +198,9 @@ public class DeliveryService {
         } else {
             CustomerAddress drop = order.getDeliveryAddress();
             destLat = drop.getLatitude(); destLng = drop.getLongitude();
+        }
+        if (destLat == null || destLng == null) {
+            throw new BusinessRuleException("This address has no map location, so no route can be drawn. Use the written address.");
         }
         return routingService.route(currentLat, currentLng, destLat, destLng);
     }

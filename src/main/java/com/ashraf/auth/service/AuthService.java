@@ -200,6 +200,8 @@ public class AuthService {
         address.setPincode(req.getPincode());
         address.setStreet(req.getStreet());
         address.setLandmark(req.getLandmark());
+        address.setLatitude(req.getLatitude());
+        address.setLongitude(req.getLongitude());
         address.setIsDefault(true);
         return address;
     }

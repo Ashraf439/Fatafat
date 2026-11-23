@@ -29,6 +29,7 @@ public class RiderMatchingService {
     private final DeliveryRepository deliveryRepository;
     private final SimpMessagingTemplate messagingTemplate;
     private final OrderRepository orderRepository;
+    private final OpenOrdersNotifier openOrdersNotifier;
 
     /** Rings searched around the restaurant, nearest first. */
     @Value("${delivery.match-radii-km:2,5,10}")
@@ -39,12 +40,13 @@ public class RiderMatchingService {
 
     public RiderMatchingService(RiderLocationService riderLocationService,
                                 RiderRepository riderRepository, DeliveryRepository deliveryRepository, SimpMessagingTemplate messagingTemplate,
-                                OrderRepository orderRepository) {
+                                OrderRepository orderRepository, OpenOrdersNotifier openOrdersNotifier) {
         this.riderLocationService = riderLocationService;
         this.riderRepository = riderRepository;
         this.deliveryRepository = deliveryRepository;
         this.messagingTemplate = messagingTemplate;
         this.orderRepository = orderRepository;
+        this.openOrdersNotifier = openOrdersNotifier;
     }
 
     /**
@@ -87,7 +89,7 @@ public class RiderMatchingService {
                 Optional<Rider> rider = riderRepository.findById(riderId)
                         .filter(r -> Boolean.TRUE.equals(r.getIsAvailable()));
                 if (rider.isPresent()) {
-                    assign(order, rider.get(), pickup);
+                    createDelivery(order, rider.get(), pickup);
                     return true;
                 }
             }
@@ -98,7 +100,13 @@ public class RiderMatchingService {
     }
 
 
-    private void assign(Order order, Rider rider, RestaurantAddress pickup) {
+    /**
+     * Hands an order to a rider: decides whether a handoff OTP is needed, saves the delivery, takes the
+     * rider off the market and tells their app. Used by both rider claims and the auto-assign fallback,
+     * so the OTP rules live in one place. Call with the order row locked.
+     */
+    @Transactional
+    public Delivery createDelivery(Order order, Rider rider, RestaurantAddress pickup) {
         Delivery delivery = new Delivery();
         delivery.setOrder(order);
         delivery.setRider(rider);
@@ -122,5 +130,7 @@ public class RiderMatchingService {
         messagingTemplate.convertAndSend("/topic/rider/" + rider.getId() + "/jobs",
                 new JobOfferResponse(order.getPublicId(), order.getRestaurant().getName(),
                         pickup.getLatitude(), pickup.getLongitude(), drop.getLatitude(), drop.getLongitude()));
+        openOrdersNotifier.changed();
+        return delivery;
     }
 }

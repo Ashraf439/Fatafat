@@ -56,4 +56,13 @@ public interface RestaurantRepository extends JpaRepository<Restaurant, Long> {
                                 @Param("openOnly") boolean openOnly,
                                 @Param("pureVeg") boolean pureVeg,
                                 Pageable pageable);
+
+    /** Cities that have at least one live restaurant, for the rider's city picker. */
+    @Query("""
+            select distinct trim(a.city) from RestaurantAddress a
+            where a.isDefault = true and a.city is not null and trim(a.city) <> ''
+              and a.restaurant.restaurantOnboardingStatus = :status
+            order by trim(a.city)
+            """)
+    List<String> findCitiesWithStatus(@Param("status") RestaurantOnboardingStatus status);
 }

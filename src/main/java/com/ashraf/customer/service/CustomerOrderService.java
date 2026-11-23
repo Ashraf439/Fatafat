@@ -110,6 +110,11 @@ public class CustomerOrderService {
 
         Customer customer = customerLookup.requireCustomer(user);
         CustomerAddress address = addressService.requireOwnedAddress(customer, req.addressId());
+        if (address.getLatitude() == null || address.getLongitude() == null) {
+            // Riders navigate to the pin and the handoff is checked against it.
+            throw new BusinessRuleException(
+                    "This address has no map pin. Edit it and drop a pin so the rider can find you.");
+        }
         ResolvedCart cart = resolveCart(req.restaurantId(), req.items());
 
         if (cart.subtotal().compareTo(props.getMinOrderAmount()) < 0) {

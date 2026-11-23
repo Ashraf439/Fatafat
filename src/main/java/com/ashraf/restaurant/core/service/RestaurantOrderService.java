@@ -11,15 +11,14 @@ import com.ashraf.restaurant.core.enums.OrderStatus;
 import com.ashraf.restaurant.core.repository.OrderRepository;
 import com.ashraf.rider.entity.Delivery;
 import com.ashraf.rider.entity.Rider;
-import com.ashraf.rider.service.RiderMatchingService;
+import com.ashraf.rider.service.DeliveryService;
+import com.ashraf.rider.service.OpenOrdersNotifier;
 import com.ashraf.shared.exception.AccessDeniedException;
 import com.ashraf.shared.exception.BusinessRuleException;
 import com.ashraf.shared.exception.ResourceNotFoundException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 import lombok.extern.slf4j.Slf4j;
 
 import java.util.*;
@@ -52,15 +51,18 @@ public class RestaurantOrderService {
     private final RestaurantAccessService access;
     private final PermissionService permissions;
     private final RefundService refundService;
-    private final RiderMatchingService riderMatchingService;
+    private final DeliveryService deliveryService;
+    private final OpenOrdersNotifier openOrdersNotifier;
 
     public RestaurantOrderService(OrderRepository orderRepository, RestaurantAccessService access,
-                                  PermissionService permissions, RefundService refundService, RiderMatchingService riderMatchingService) {
+                                  PermissionService permissions, RefundService refundService,
+                                  DeliveryService deliveryService, OpenOrdersNotifier openOrdersNotifier) {
         this.orderRepository = orderRepository;
         this.access = access;
         this.permissions = permissions;
         this.refundService = refundService;
-        this.riderMatchingService = riderMatchingService;
+        this.deliveryService = deliveryService;
+        this.openOrdersNotifier = openOrdersNotifier;
     }
 
     // ---- reading -----------------------------------------------------------------------------
@@ -100,8 +102,10 @@ public class RestaurantOrderService {
         }
 
         order.setOrderStatus(target);
-        if (target == OUT_FOR_DELIVERY) {
-            assignRiderAfterCommit(order.getId());
+        // Accepted orders appear in riders' open-orders lists. Assignment is by rider claim; orders still
+        // unclaimed some minutes after dispatch are auto-assigned by RiderAssignmentRetryJob.
+        if (target == ACCEPTED) {
+            openOrdersNotifier.changed();
         }
         return toResponse(order, true, can(user, "ORDER_CANCEL"));
     }
@@ -120,6 +124,9 @@ public class RestaurantOrderService {
 
         order.setOrderStatus(CANCELLED);
         order.setCancelReason("Cancelled by restaurant: " + reason.trim());
+        // A rider may already have claimed it while it was being prepared: release them.
+        deliveryService.cancelForOrder(order);
+        openOrdersNotifier.changed();
 
         // Online + paid -> automatic refund. Cash and unpaid orders have nothing to refund.
         refundService.refundInFull(order, RefundReason.RESTAURANT_CANCELLED);
@@ -128,25 +135,6 @@ public class RestaurantOrderService {
     }
 
     // ---- internals ---------------------------------------------------------------------------
-
-    /**
-     * Rider matching runs only after the dispatch has committed, in its own transaction. Matching
-     * talks to Redis and the rider table and can fail (Redis down, no location on file); none of that
-     * may undo the restaurant's "out for delivery". If it fails or finds nobody,
-     * RiderAssignmentRetryJob tries again every 15 seconds.
-     */
-    private void assignRiderAfterCommit(Long orderId) {
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override
-            public void afterCommit() {
-                try {
-                    riderMatchingService.attemptAssign(orderId);
-                } catch (RuntimeException e) {
-                    log.warn("Rider assignment for order {} failed; the retry job will try again", orderId, e);
-                }
-            }
-        });
-    }
 
     /** Locks the row, and only hands it over if it belongs to this user's restaurant. */
     private Order lockOwnedOrder(User user, UUID orderId) {

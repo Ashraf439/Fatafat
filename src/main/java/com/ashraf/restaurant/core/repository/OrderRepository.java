@@ -56,6 +56,16 @@ public interface OrderRepository extends JpaRepository<Order, Long>, JpaSpecific
 
     Optional<Order> findByOrderCode(String orderCode);
 
-    @Query("select o.id from Order o where o.orderStatus = :status and o.delivery is null")
-    List<Long> findIdsAwaitingRider(@Param("status") OrderStatus status);
+    /** Orders in this status with no rider that haven't changed since the cutoff (claim window elapsed). */
+    @Query("select o.id from Order o where o.orderStatus = :status and o.delivery is null and o.updatedAt < :cutoff")
+    List<Long> findIdsAwaitingRider(@Param("status") OrderStatus status, @Param("cutoff") LocalDateTime cutoff);
+
+    /** Claimable orders for riders in a city: no rider yet, restaurant's default address in that city, oldest first. */
+    @Query("""
+            select o from Order o join o.restaurant r join r.addresses a
+            where o.orderStatus in :statuses and o.delivery is null
+              and a.isDefault = true and lower(trim(a.city)) = lower(trim(:city))
+            order by o.createdAt asc
+            """)
+    List<Order> findOpenForCity(@Param("statuses") Collection<OrderStatus> statuses, @Param("city") String city);
 }
