@@ -67,10 +67,27 @@ src/main/java/com/ashraf/
 | `MAIL_USERNAME`, `MAIL_APP_PASSWORD` | SMTP login (Gmail app password by default) |
 | `RAZOR_API`, `RAZOR_SECRET` | Razorpay key id and secret |
 | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Image storage |
+| `RAZOR_WEBHOOK_SECRET` | Razorpay webhook signing secret (webhooks are rejected without it) |
+
+**Production only** (`SPRING_PROFILES_ACTIVE=prod`; the dev profile supplies local values for these):
+
+| Variable | Purpose |
+| --- | --- |
+| `JWT_SECRET` | Login-token signing key, at least 32 random bytes (e.g. `openssl rand -base64 48`) |
+| `DB_URL` | JDBC URL, e.g. `jdbc:mysql://db-host:3306/fatafat` (defaults to localhost) |
+| `REDIS_HOST`, `REDIS_PORT` | Redis (default `localhost:6379`) |
+| `CORS_ALLOWED_ORIGINS` | Comma-separated HTTPS origins of the four apps (also the WebSocket allow-list) |
+| `BACKEND_URL` | Public HTTPS URL of this API (used in emailed links) |
+| `FRONTEND_CUSTOMER_URL`, `FRONTEND_RESTAURANT_URL`, `FRONTEND_RIDER_URL` | Public HTTPS URLs of the apps (email redirects) |
 
 The project uses `dotenv-java`, so you can put these in a `.env` file in the project root (it must stay out of git).
 
-> **Before deploying:** `jwt.secret` in `application.properties` is a placeholder. Replace it with a long random value supplied through the environment, and turn off `spring.jpa.show-sql`, the security `DEBUG` logging and `spring.profiles.active=dev`.
+### Profiles
+
+- **dev** (the default when no profile is set): `application-dev.properties` adds localhost URLs, a local JWT key, security `DEBUG` logging and printing of emailed links to the log.
+- **prod**: set `SPRING_PROFILES_ACTIVE=prod` (the Docker image does). `ProductionSafetyCheck` stops the app at startup if the JWT secret is weak or a placeholder, emailed links would be logged, cookies aren't secure, or any public URL is localhost or plain `http`.
+
+The app expects to run behind an HTTPS reverse proxy (`server.forward-headers-strategy=framework`), so rate limits see the real client IP. The apps and the API must share one registrable domain because the login cookies are `SameSite=Strict`.
 
 ### Run locally
 
@@ -86,13 +103,27 @@ The database URL is currently `jdbc:mysql://localhost:3306/fatafat`. Schema is m
 
 On the first start the app seeds roles, permissions and the super admin from `ADMIN_EMAIL` and `ADMIN_PASSWORD`.
 
-### Docker
+### Docker (whole platform)
+
+`docker-compose.yml` runs MySQL, Redis, the API and the five web apps. It expects the frontend repository checked out next to this one (`../frontend`; set `FRONTEND_DIR` otherwise).
 
 ```bash
-docker build -t fatafat .
+cp .env.example .env      # fill in DB, mail, Razorpay, Cloudinary and admin values
+docker compose up --build
 ```
 
-The image builds with Maven on JDK 25 and runs on a JRE 25 Alpine image. The datasource URL is hardcoded to `localhost`, so a containerised app needs it pointed at a reachable MySQL host before it can connect.
+| Service | URL |
+| --- | --- |
+| Landing page | http://localhost:5177 |
+| Customer | http://localhost:5174 |
+| Restaurant | http://localhost:5173 |
+| Admin | http://localhost:5175 |
+| Rider PWA | http://localhost:5176 |
+| API | http://localhost:8080 |
+
+MySQL and Redis are published on host ports 3307 and 6380 so they don't clash with local installs. Data lives in the `mysql-data` volume (`docker compose down -v` wipes it). The stack uses the dev profile, so emailed links appear in `docker compose logs api`.
+
+The API image alone (`docker build -t fatafat .`) runs as a non-root user with the **prod** profile; give it `DB_URL`, `REDIS_HOST` and the production variables above.
 
 ### Demo data
 

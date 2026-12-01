@@ -77,7 +77,7 @@ public class AuthController {
     }
 
     @PostMapping("register/customer")
-    //@RateLimit(limit = 5, timeWindow = 60)
+    @RateLimit(limit = 5, timeWindow = 60)
     public ResponseEntity<Map<String, String>> registerCustomer(@Valid @RequestBody CustomerRegisterRequest req) {
         authService.registerCustomer(req); // already saves + sends the verification token — don't duplicate here
         return ResponseEntity.ok(Map.of("message", "Customer registered successfully"));
@@ -90,7 +90,7 @@ public class AuthController {
     }
 
     @PostMapping("register/rider")
-    //@RateLimit(limit = 5, timeWindow = 60)
+    @RateLimit(limit = 5, timeWindow = 60)
     public ResponseEntity<Map<String, String>> registerRider(@Valid @RequestBody RiderRegisterRequest req) {
         authService.registerRider(req);
         return ResponseEntity.ok(Map.of("message", "Rider registered. Pending background check."));

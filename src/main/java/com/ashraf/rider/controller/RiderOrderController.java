@@ -2,7 +2,9 @@ package com.ashraf.rider.controller;
 
 import com.ashraf.customer.security.CustomUserDetails;
 import com.ashraf.rider.dto.ActiveDeliveryResponse;
+import com.ashraf.rider.dto.DeliveryHistoryResponse;
 import com.ashraf.rider.dto.UpdateDeliveryStatusRequest;
+import com.ashraf.rider.service.DeliveryHistoryService;
 import com.ashraf.rider.service.DeliveryService;
 import com.ashraf.rider.service.RoutingService;
 import jakarta.validation.Valid;
@@ -18,12 +20,13 @@ import java.util.UUID;
 public class RiderOrderController {
 
     private final DeliveryService deliveryService;
+    private final DeliveryHistoryService historyService;
 
-    public RiderOrderController(DeliveryService deliveryService) {
+    public RiderOrderController(DeliveryService deliveryService, DeliveryHistoryService historyService) {
         this.deliveryService = deliveryService;
+        this.historyService = historyService;
     }
 
-    /** 200 with the job in hand, or 204 when the rider has none. */
     @GetMapping("/active")
     public ResponseEntity<ActiveDeliveryResponse> active(@AuthenticationPrincipal CustomUserDetails principal) {
         Long riderId = principal.getUser().getRider().getId();
@@ -49,4 +52,14 @@ public class RiderOrderController {
         return ResponseEntity.ok(deliveryService.advance(riderId, orderId, request.status(),
                 request.currentLat(), request.currentLng(), request.otp(), request.codCollected()));
     }
+
+    @GetMapping("/history")
+    public ResponseEntity<DeliveryHistoryResponse> history(@AuthenticationPrincipal CustomUserDetails principal,
+                                                           @RequestParam(defaultValue = "ALL") String status,
+                                                           @RequestParam(defaultValue = "0") int page,
+                                                           @RequestParam(defaultValue = "20") int size) {
+        Long riderId = principal.getUser().getRider().getId();
+        return ResponseEntity.ok(historyService.history(riderId, status, page, size));
+    }
+
 }
