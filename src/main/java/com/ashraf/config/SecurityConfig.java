@@ -70,6 +70,8 @@ public class SecurityConfig {
                         // login/register/refresh/verify/logout).
                         .requestMatchers("/api/auth/me").authenticated()
                         .requestMatchers("/api/auth/**", "/error").permitAll()
+                        // Hosting health probe; reports only UP/DOWN (no details).
+                        .requestMatchers("/actuator/health").permitAll()
                         .requestMatchers("/api/restaurant/onboarding/payments/webhook").permitAll()  // must come before the rule below
                         .requestMatchers("/api/customer/restaurants/**").permitAll()
                         .requestMatchers("/api/customer/**").hasRole("CUSTOMER")

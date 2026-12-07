@@ -1,0 +1,9 @@
+target
+.idea
+.git
+.github
+.mvn/wrapper/maven-wrapper.jar
+seed-output
+qodana.sarif.json
+*.iml
+.env
